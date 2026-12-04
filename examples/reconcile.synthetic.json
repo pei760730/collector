@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "updates": [
+    {
+      "target": "voc",
+      "updateId": 101,
+      "key": "item-a",
+      "kind": "stable",
+      "receivedAt": "2026-12-01T15:59:00Z"
+    },
+    {
+      "target": "tbvoc",
+      "updateId": 101,
+      "key": "item-a",
+      "kind": "stable",
+      "receivedAt": "2026-12-01T15:59:00Z"
+    },
+    {
+      "target": "of",
+      "updateId": 202,
+      "key": "item-b",
+      "kind": "raw",
+      "receivedAt": "2026-12-01T15:59:00Z"
+    },
+    {
+      "target": "of",
+      "updateId": 203,
+      "key": "item-b",
+      "kind": "raw",
+      "receivedAt": "2026-12-01T15:59:00Z"
+    },
+    {
+      "target": "ofgay",
+      "updateId": 202,
+      "key": "item-b",
+      "kind": "raw",
+      "receivedAt": "2026-12-01T15:59:00Z"
+    }
+  ],
+  "observations": [
+    {
+      "target": "voc",
+      "updateId": 101,
+      "at": "2026-12-01T16:02:00Z",
+      "type": "append-ok"
+    },
+    {
+      "target": "tbvoc",
+      "updateId": 101,
+      "at": "2026-12-01T16:02:00Z",
+      "type": "poll-ok",
+      "offset": 102
+    },
+    {
+      "target": "of",
+      "updateId": 202,
+      "at": "2026-12-01T16:02:00Z",
+      "type": "append-unknown"
+    },
+    {
+      "target": "of",
+      "updateId": 202,
+      "at": "2026-12-01T16:02:00Z",
+      "type": "poll-unknown",
+      "offset": 203
+    },
+    {
+      "target": "ofgay",
+      "updateId": 202,
+      "at": "2026-12-01T16:02:00Z",
+      "type": "drain-stopped"
+    }
+  ],
+  "rows": [
+    {
+      "target": "voc",
+      "key": "item-a",
+      "kind": "stable",
+      "row": 2,
+      "day": "2026-12-01",
+      "observedAt": "2026-12-02T10:00:00+08:00"
+    },
+    {
+      "target": "of",
+      "key": "item-b",
+      "kind": "raw",
+      "row": 8,
+      "day": "2026-12-01",
+      "observedAt": "2026-12-02T10:00:00+08:00"
+    },
+    {
+      "target": "of",
+      "key": "item-b",
+      "kind": "raw",
+      "row": 9,
+      "day": "2026-12-02",
+      "observedAt": "2026-12-02T10:00:00+08:00"
+    }
+  ]
+}
