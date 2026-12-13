@@ -44,3 +44,5 @@ npm run build
 ```
 
 協作規則、資料契約與不變式見 `CLAUDE.md` / `AGENTS.md`。
+
+單筆收錄不確定要不要重貼？見[離線逐筆對帳](docs/offline-reconcile.md)，先跑 `npm run reconcile -- --demo`。
