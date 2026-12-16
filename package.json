@@ -22,12 +22,12 @@
     "@pei760730/collector-core": "github:pei760730/collector-core#v0.6.2",
     "dayjs": "^1.11.23",
     "dotenv": "^18.0.10",
-    "googleapis": "^190.0.0",
+    "googleapis": "^191.0.0",
     "telegraf": "^4.16.3"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.0.0"
