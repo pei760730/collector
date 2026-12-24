@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 const args = ['scripts/reconcile-updates.mjs'];
@@ -81,4 +82,24 @@ it('does not promote a stale snapshot to evidence for a newer arrival or normali
   expect(JSON.parse(run(doc([], [stale])).stdout)[0].decision).toBe('verify');
   expect(run(doc([], [{ ...row, observedAt: '2026-02-30T00:00:00Z' }])).status).toBe(1);
   expect(run(doc([], [row, { ...stale, row: 3 }])).status).toBe(1);
+});
+it('runs the same through a junction or symlinked checkout', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'collector-reconcile-test-'));
+  dirs.push(dir);
+  const link = join(dir, 'checkout');
+  symlinkSync(resolve('.'), link, 'junction');
+  try {
+    const direct = spawnSync(process.execPath, [...args, '--demo'], { encoding: 'utf8' });
+    const linked = spawnSync(process.execPath, [join(link, args[0]!), '--demo'], { encoding: 'utf8' });
+    expect(direct.stdout).toContain('離線逐筆對帳');
+    expect(linked).toMatchObject({ status: 0, stderr: '', stdout: direct.stdout });
+  } finally { unlinkSync(link); } // the link only, before the recursive cleanup
+});
+it('importing never runs the CLI, with no argv[1] or one that is not this file', () => {
+  const url = JSON.stringify(pathToFileURL(resolve(args[0]!)).href);
+  const code = `const m = await import(${url}); console.log(process.argv[1], typeof m.reconcile);`;
+  for (const [extra, argv1] of [[[], 'undefined'], [['no-such-file'], 'no-such-file'], [['package.json'], 'package.json']] as const) {
+    const out = spawnSync(process.execPath, ['--input-type=module', '-e', code, ...extra], { encoding: 'utf8' });
+    expect(out).toMatchObject({ status: 0, stderr: '', stdout: `${argv1} function\n` });
+  }
 });
