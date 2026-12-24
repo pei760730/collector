@@ -1,6 +1,6 @@
 /** Offline advisory only. No production imports, credentials, storage, or network. */
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const targets = ['voc', 'tbvoc', 'of', 'ofgay'];
 const choices = (x, allowed) => allowed.includes(x);
@@ -92,7 +92,14 @@ export function render(report) {
     '\n  ' + r.reason)].join('\n');
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+// Node resolves links in import.meta.url but not in argv[1]; compare real paths, or running
+// through a junction/symlink prints nothing and exits 0. No (or a non-file) argv[1] = imported.
+function runDirectly() {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+}
+
+if (runDirectly()) {
   try {
     let args = process.argv.slice(2);
     if (args.includes('--help') || args.length === 0) {
