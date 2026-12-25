@@ -2,7 +2,7 @@ name: collect
 
 # 定時把 Telegram 這段時間囤的訊息撈乾、解析、寫進「參考池」,然後結束。
 # 取代常駐機器:repo 是 public → Actions 免費額度無上限,$0。
-# Telegram 保留未領更新約 24h,只要間隔 < 24h 就不漏訊息。
+# Telegram 保留未領更新約 24h,只要間隔 < 24h 就不漏訊息;超過的那段由下面的 retention-gap 講出來。
 #
 # #9 三併一:同一條 workflow 以 matrix 跑多個 target(voc / tbvoc / of / ofgay),每個 target
 # 是一隻獨立的 Telegram bot + 一張獨立的表;secrets 用 per-target 名稱間接注入
@@ -19,8 +19,14 @@ on:
     #   ⚠️ 「越安靜的 repo 跑越少」在這裡**沒複現**:09-08 有 6 個 commit(窗內最忙)只得 7 次,
     #   08-14 零 commit 得 29 次。別再拿 repo 活躍度解釋到班率。
     #   **自動看守:heartbeat.yml**(每 6h)—— 最新一次 run 距今 >6h 自動補 dispatch、>18h 或補觸發失敗才推通知。
-    #   **要盯的指標是「最長間隔 vs 24h」**(Telegram 保留未領更新約 24h):目前最長 11.2h,
-    #   餘裕約 2.1 倍;p99 已達 9.9h,**p90 逼近 8h 就重新評估**(webhook 線已於 2026-07-03 解散、不是現成退路,見 CLAUDE.md 部署段)。
+    #   **要盯的指標是「最長間隔 vs 24h」**(Telegram 保留未領更新約 24h)。2026-12-25 重量(含 heartbeat 補觸發):
+    #     09-24~10-26:中位 4.2h、p90 6.4h、最長 9.4h
+    #     10-26~11-25:中位 5.8h、p90 8.0h、最長 11.9h
+    #     11-25~12-11:中位 8.6h、**p90 13.7h、最長 19.6h**(只算排程、不算補觸發:最長 **25.7h**)
+    #     12-11~12-25:中位 5.4h、p90 8.6h、**最長 20.1h**
+    #   原訂「p90 逼近 8h 就重新評估」的線已過;同期本帳號別的 repo 的排程也晚到,不是這支 workflow 的問題,
+    #   repo 內能做的只有讓「真的超過 24h」不再無聲(retention-gap)。要準時得換觸發來源,是 Owner 的決定
+    #   (webhook 線已於 2026-07-03 解散、不是現成退路,見 CLAUDE.md 部署段)。
     #   **維持 */5 是刻意的**:申請得密才換得到現在這個到班率,調疏只會更慢。這裡改的是說法不是值。
     #   重量指令(gh 時戳是 UTC;**別用 --limit,截斷樣本會把懸崖混成假平均**):
     #     gh api --paginate "repos/pei760730/collector/actions/workflows/collect.yml/runs?event=schedule&created=>=2026-08-13&per_page=100" --jq '.workflow_runs[].created_at'
@@ -197,6 +203,65 @@ jobs:
           KAI_NOTIFY_CHAT_ID: ${{ secrets.KAI_NOTIFY_CHAT_ID }}
         with:
           text: ${{ steps.failmsg.outputs.text }}
+
+  # ── 收件空檔:超過 Telegram 保留期的那段,要講出來 ──────────
+  # 上一輪到這一輪超過 24 小時,中間最早傳來的訊息已經消失、這一輪領不回來,但每個 job 都是綠的。
+  # heartbeat 只有「剛好在那段時間醒來」才會叫,而它也是 cron、會一起晚到(2026-12 最長隔 28.9h);
+  # 只有收件這一輪自己一定在場,也只有這時算得出是哪一段。
+  # 只提醒、不影響收件:與 drain 互不相依;查不到就留一行 warning,連 job 起不來也不讓這一輪變紅。
+  # 只比「有沒有一輪在跑」:有跑但失敗的,drain / notify-broken 已經各自通知。
+  retention-gap:
+    if: github.run_attempt == 1
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Check gap since the previous run
+        id: gap
+        shell: bash
+        # tests/workflows/retentionGap.test.ts 會抽出這段 run block、以 stub gh 驗證各分支。
+        run: |
+          # 上一輪 = 比自己早建立的最近一輪。排程與補觸發同時放行兩輪時,只有先建立的那輪看得到空檔。
+          if ! pair=$(
+            gh api "repos/$GH_REPO/actions/workflows/collect.yml/runs?per_page=30" 2>/dev/null |
+              jq -er --argjson me "$RUN_ID" '
+                [.workflow_runs[] | [(.created_at | fromdateiso8601), .id]] as $runs
+                | ($runs | map(select(.[1] == $me)) | first // error("self not listed")) as $mine
+                | ($runs | map(select(. < $mine)) | max) as $prev
+                | if $prev then "\($prev[0]) \($mine[0])" else "none" end' 2>/dev/null
+          ); then
+            echo "::warning::查不到上一輪收件的時間,這一輪沒檢查空檔(收件本身不受影響)"
+            exit 0
+          fi
+          if [ "$pair" = none ]; then
+            echo "沒有更早的一輪可比"
+            exit 0
+          fi
+          read -r prev mine <<< "$pair"
+          keep=$((24 * 3600))
+          tw() { date -u -d "@$(($1 + 8 * 3600))" '+%m/%d %H:%M'; } # 台北 = UTC+8,無日光節約
+          echo "上一輪 $(tw "$prev")、這一輪 $(tw "$mine")(台北),相隔 $(((mine - prev) / 60)) 分鐘"
+          if [ $((mine - prev)) -gt "$keep" ]; then
+            text="🟠 收片 bot 隔了 $(((mine - prev) / 3600)) 小時才收件,超過 Telegram 保留的 24 小時。$(tw "$prev")～$(tw $((mine - keep)))(台北時間)傳給 bot 的連結可能已經消失、不會補收,請把那段時間傳的再傳一次 — ${RUN_URL}"
+            echo "$text" >> "$GITHUB_STEP_SUMMARY"
+            echo "text=$text" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Notify Kai (messages may have expired, kai-notify)
+        if: steps.gap.outputs.text != ''
+        uses: pei760730/kai-notify@v1
+        env:
+          KAI_NOTIFY_BOT_TOKEN: ${{ secrets.KAI_NOTIFY_BOT_TOKEN }}
+          KAI_NOTIFY_CHAT_ID: ${{ secrets.KAI_NOTIFY_CHAT_ID }}
+        with:
+          text: ${{ steps.gap.outputs.text }}
 
   # ── job 層級的唯一出口:failure 與 cancelled 都走這裡 ──────────
   # job 逾時到點 / 人為按停 / concurrency 取代 → conclusion 是 `cancelled`;
