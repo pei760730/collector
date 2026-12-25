@@ -7,14 +7,15 @@ name: heartbeat
 # p99 9.9h、最長 11.2h),public repo 60 天無活動也會自動停用排程 —— 這兩種情況
 # 根本沒有 run,也就沒有任何東西會紅。Telegram 只保留未領更新約 24h,超過就靜默丟資料。
 #
-# 這支每 6h 看一次 collect.yml 最新一次 run(任何 event、任何狀態;失敗 run 由 collect.yml
+# 這支申請每 6h 看一次 collect.yml 最新一次 run(任何 event、任何狀態;失敗 run 由 collect.yml
 # 自己告警,這裡只管「有沒有在跑」):
 #   距今 > 6h  → 自動補 dispatch collect.yml(自癒,不推通知 —— Owner 偏好:系統自癒不打擾)
 #   距今 > 18h → 補 dispatch 之外再推通知(離 24h 只剩 6h,需要人確認排程)
 #   補 dispatch 失敗 → 推通知
-# 6h 閾值 = 節流後的中位間隔(3.5h)以上才出手;18h = 留 6h 給人處理。
+# 6h 閾值是中位間隔還在 3.5h 時訂的;2026-12 中位已到 5~9h,12-01~25 醒來約 50 次、補了十幾次;多補一輪無害(同 target 有併發鎖)。18h = 留 6h 給人處理。
 # GITHUB_TOKEN 觸發 workflow_dispatch 是 GitHub 允許的例外(不受防遞迴限制)。
-# 本身也是 cron,6h 級排程實測到班 97%(collect.yml 檔頭)。
+# ⚠️ 本身也是 cron,會跟著一起晚到:2026-12-25 重量近 30 天,間隔中位約 11h、最長 28.9h,不是 6h。
+# 所以它攔不住「真的超過 24h」(12-14 空檔 20.1h 時它就沒趕上);那種情形由 collect.yml 的 retention-gap 在下一次收件成功時補講。
 # 60 天無活動規則同樣會停用本 workflow(PR #136 Codex review P2):所以每輪都對 collect.yml
 # 與 heartbeat.yml「自己」呼叫 enable API(PUT …/workflows/{id}/enable,已啟用時是冪等 204)——
 # 這是 keepalive-workflow 的 API 保活作法,用 GITHUB_TOKEN 重置閒置計時,不需要假 commit。
