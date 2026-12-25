@@ -68,7 +68,7 @@ describe("retention-gap", () => {
     const r = check(runs(before(25.7 * H), before(40 * H, 300)));
     expect(r.status, r.log).toBe(0);
     // 上一輪 = 12/15 10:49 往前 25 小時 42 分;消失的那段到「這一輪往前 24 小時」為止。
-    expect(r.output).toMatch(/^text=🟠 收片 bot 隔了 25 小時才收件成功.*\n$/);
+    expect(r.output).toMatch(/^text=🟠 至少一隻收片 bot 隔了 25 小時才收件成功.*\n$/);
     expect(r.output).toContain("12/14 09:07～12/14 10:49");
     expect(r.output).toContain("https://example.com/runs/500");
     expect(r.summary).toContain("12/14 09:07～12/14 10:49");

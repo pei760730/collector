@@ -213,7 +213,8 @@ jobs:
   # (run 37365493066:四個 drain 有三個派不到機器、一步都沒跑,notify-broken 也被跳過),
   # 所以連續失敗時等到恢復那輪講一次,那時才知道整段有多長;還在失敗的時候,另有上面 / 下面的失敗通知。
   # 時間寧可多算幾分鐘:上一輪用開始時刻、這一輪用收完時刻,排隊等機器 / 等 target 鎖都算進空檔。
-  # 盲點:只要有一個 target 一直失敗,整輪就不算成功,其他 target 的空檔也要等它修好才會講。
+  # 盲點:只要有一個 target 一直失敗,整輪就不算成功,其他 target 的空檔也要等它修好才會講,
+  # 那時正常在收的 target 也會被算進同一段(所以文案說「至少一隻」)。
   # 只提醒、不影響收件:查不到就留一行 warning,連 job 起不來也不讓這一輪變紅。
   retention-gap:
     needs: drain
@@ -243,7 +244,7 @@ jobs:
           tw() { date -u -d "@$(($1 + 8 * 3600))" '+%m/%d %H:%M'; } # 台北 = UTC+8,無日光節約
           echo "上一輪成功收件 $(tw "$prev")、這一輪 $(tw "$mine")(台北),相隔 $(((mine - prev) / 60)) 分鐘"
           if [ $((mine - prev)) -gt "$keep" ]; then
-            text="🟠 收片 bot 隔了 $(((mine - prev) / 3600)) 小時才收件成功,超過 Telegram 保留的 24 小時。$(tw "$prev")～$(tw $((mine - keep)))(台北時間)傳給 bot 的連結可能已經消失、不會補收,請把那段時間傳的再傳一次 — ${RUN_URL}"
+            text="🟠 至少一隻收片 bot 隔了 $(((mine - prev) / 3600)) 小時才收件成功,超過 Telegram 保留的 24 小時。$(tw "$prev")～$(tw $((mine - keep)))(台北時間)傳給 bot 的連結可能已經消失、不會補收,請把那段時間傳的再傳一次(之前若只有某一隻報失敗,只要重傳給那隻) — ${RUN_URL}"
             echo "$text" >> "$GITHUB_STEP_SUMMARY"
             echo "text=$text" >> "$GITHUB_OUTPUT"
           fi
