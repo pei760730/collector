@@ -206,69 +206,50 @@ jobs:
           text: ${{ steps.failmsg.outputs.text }}
 
   # ── 收件空檔:超過 Telegram 保留期的那段,要講出來 ──────────
-  # 上一輪到這一輪超過 24 小時,中間最早傳來的訊息已經消失、這一輪領不回來,但每個 job 都是綠的。
+  # 兩次收成功相隔超過 24 小時,中間最早傳來的訊息已經消失、領不回來,但每個 job 都是綠的。
   # heartbeat 只有「剛好在那段時間醒來」才會叫,而它也是 cron、會一起晚到(2026-12 最長隔 28.9h);
   # 只有收件這一輪自己一定在場,也只有這時算得出是哪一段。
-  # 只提醒、不影響收件:與 drain 互不相依;查不到就留一行 warning,連 job 起不來也不讓這一輪變紅。
-  # 比的是上一輪**成功**的收件:失敗的那輪可能一則都沒收,也不保證有人通知過
-  # (run 37365493066:整輪派不到機器,drain 一步都沒跑,notify-broken 也被跳過)。
-  # 一直失敗時只在剛跨過 24 小時那輪講一次,不每輪都喊;失敗本身另有上面 / 下面的通知。
+  # needs: drain = 這一輪收成功了才比,比的是上一輪**成功**的收件。失敗的輪次可能一則都沒收,也不保證有人通知過
+  # (run 37365493066:四個 drain 有三個派不到機器、一步都沒跑,notify-broken 也被跳過),
+  # 所以連續失敗時等到恢復那輪講一次,那時才知道整段有多長;還在失敗的時候,另有上面 / 下面的失敗通知。
+  # 時間寧可多算幾分鐘:上一輪用開始時刻、這一輪用收完時刻,排隊等機器 / 等 target 鎖都算進空檔。
+  # 盲點:只要有一個 target 一直失敗,整輪就不算成功,其他 target 的空檔也要等它修好才會講。
+  # 只提醒、不影響收件:查不到就留一行 warning,連 job 起不來也不讓這一輪變紅。
   retention-gap:
-    if: github.run_attempt == 1
+    needs: drain
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
     steps:
-      - name: Check gap since the previous run
+      - name: Check gap since the last successful run
         id: gap
         shell: bash
         # tests/workflows/retentionGap.test.ts 會抽出這段 run block、以 stub gh 驗證各分支。
         run: |
           keep=$((24 * 3600))
-          # 上一輪 = 比自己早建立的輪次裡,最近一輪成功的。
-          # 緊鄰的前一輪(不論成敗、跑完沒)距它就已超過保留期 → 由前一輪講,這一輪不重複(told);
-          # 排程與補觸發同時放行兩輪時也是這樣分工。
-          find_gap() {
-            gh api "repos/$GH_REPO/actions/workflows/collect.yml/runs?per_page=30" 2>/dev/null |
-              jq -er --argjson me "$RUN_ID" --argjson keep "$keep" '
-                [.workflow_runs[] | {at: [(.created_at | fromdateiso8601), .id], ok: (.conclusion == "success")}] as $runs
-                | ($runs | map(select(.at[1] == $me)) | first // error("self not listed") | .at) as $mine
-                | ($runs | map(select(.at < $mine))) as $earlier
-                | ($earlier | map(select(.ok) | .at) | max) as $prev
-                | if $prev == null then "none"
-                  elif ($earlier | map(.at) | max)[0] - $prev[0] > $keep then "told"
-                  else "\($prev[0]) \($mine[0])" end' 2>/dev/null
-          }
+          mine=$(date +%s)
           for pause in 0 5 15; do
             sleep "$pause"
-            if pair=$(find_gap); then break; else pair=""; fi # 失敗的那次可能已印出半截,不能留著
+            if prev=$(gh api "repos/$GH_REPO/actions/workflows/collect.yml/runs?status=success&per_page=10" 2>/dev/null |
+              jq -er '[.workflow_runs[] | select(.conclusion == "success") | .run_started_at | fromdateiso8601]
+                | max // error("no successful run")' 2>/dev/null); then break; else prev=""; fi # 失敗的那次可能已印出半截,不能留著
           done
-          if [ -z "$pair" ]; then
-            echo "::warning::查不到上一輪收件的時間,這一輪沒檢查空檔(收件本身不受影響)"
+          if [ -z "$prev" ]; then
+            echo "::warning::查不到上一輪成功收件的時間,這一輪沒檢查空檔(收件本身不受影響)"
             exit 0
           fi
-          if [ "$pair" = none ]; then
-            echo "沒有更早的一輪可比"
-            exit 0
-          fi
-          if [ "$pair" = told ]; then
-            echo "從上次成功收件到前一輪就已超過 24 小時,前一輪講過了"
-            exit 0
-          fi
-          read -r prev mine <<< "$pair"
           tw() { date -u -d "@$(($1 + 8 * 3600))" '+%m/%d %H:%M'; } # 台北 = UTC+8,無日光節約
           echo "上一輪成功收件 $(tw "$prev")、這一輪 $(tw "$mine")(台北),相隔 $(((mine - prev) / 60)) 分鐘"
           if [ $((mine - prev)) -gt "$keep" ]; then
-            text="🟠 收片 bot 隔了 $(((mine - prev) / 3600)) 小時才收件,超過 Telegram 保留的 24 小時。$(tw "$prev")～$(tw $((mine - keep)))(台北時間)傳給 bot 的連結可能已經消失、不會補收,請把那段時間傳的再傳一次 — ${RUN_URL}"
+            text="🟠 收片 bot 隔了 $(((mine - prev) / 3600)) 小時才收件成功,超過 Telegram 保留的 24 小時。$(tw "$prev")～$(tw $((mine - keep)))(台北時間)傳給 bot 的連結可能已經消失、不會補收,請把那段時間傳的再傳一次 — ${RUN_URL}"
             echo "$text" >> "$GITHUB_STEP_SUMMARY"
             echo "text=$text" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       - name: Notify Kai (messages may have expired, kai-notify)
